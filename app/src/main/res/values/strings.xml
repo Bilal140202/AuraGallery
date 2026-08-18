@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AuraGallery</string>
+    <string name="app_tagline">Search your photos with words, not folders.</string>
+
+    <!-- Permissions -->
+    <string name="perm_rationale_title">Access your photos</string>
+    <string name="perm_rationale_body">AuraGallery needs to read your local photos so it can build a private, on-device search index. Nothing ever leaves your phone.</string>
+    <string name="perm_action_open_settings">Open settings</string>
+    <string name="perm_action_continue">Allow access</string>
+
+    <!-- Bottom navigation -->
+    <string name="nav_gallery">Gallery</string>
+    <string name="nav_search">Search</string>
+    <string name="nav_albums">Albums</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Gallery -->
+    <string name="gallery_title">Photos</string>
+    <string name="gallery_empty_title">No photos yet</string>
+    <string name="gallery_empty_body">Once you grant access, AuraGallery will silently index your photo roll in the background.</string>
+
+    <!-- Search -->
+    <string name="search_hint">Describe a photo…</string>
+    <string name="search_placeholder_title">Search anything you remember</string>
+    <string name="search_placeholder_body">Try “red shoes”, “birthday cake”, “beach at sunset”, “white cat on a sofa”.</string>
+    <string name="search_no_results_title">No matches yet</string>
+    <string name="search_no_results_body">Indexing still running in the background. Try a simpler query or come back in a moment.</string>
+    <string name="search_recent">Recent searches</string>
+    <string name="search_suggested">Try one of these</string>
+
+    <!-- Indexing -->
+    <string name="indexing_title">Building your private index</string>
+    <string name="indexing_body_initial">Reading photos…</string>
+    <string name="indexing_body_running">Indexed %1$d of %2$d photos</string>
+    <string name="indexing_body_done">Indexing complete — your gallery is searchable.</string>
+    <string name="indexing_channel_name">Background indexing</string>
+    <string name="indexing_channel_desc">Silent progress updates while AuraGallery builds your on-device search index.</string>
+    <string name="indexing_paused_battery">Paused to save battery. Will resume when charging.</string>
+    <string name="indexing_action_pause">Pause</string>
+    <string name="indexing_action_resume">Resume</string>
+
+    <!-- Viewer -->
+    <string name="viewer_info_title">Info</string>
+    <string name="viewer_info_path">File</string>
+    <string name="viewer_info_date">Taken</string>
+    <string name="viewer_info_size">Size</string>
+    <string name="viewer_info_dimensions">Dimensions</string>
+    <string name="viewer_info_similarity">Similar photos</string>
+    <string name="viewer_action_share">Share</string>
+    <string name="viewer_action_delete">Delete</string>
+    <string name="viewer_action_trash">Move to trash</string>
+    <string name="viewer_action_info">Info</string>
+    <string name="viewer_action_vault">Move to vault</string>
+    <string name="viewer_action_similar">Find similar</string>
+
+    <!-- Trash -->
+    <string name="trash_title">Trash</string>
+    <string name="trash_empty">Trash is empty</string>
+    <string name="trash_action_restore">Restore</string>
+    <string name="trash_action_delete_forever">Delete forever</string>
+    <string name="trash_action_empty">Empty trash</string>
+    <string name="trash_auto_purge_note">Items here are automatically removed after 30 days.</string>
+
+    <!-- Vault -->
+    <string name="vault_title">Vault</string>
+    <string name="vault_locked_title">Vault locked</string>
+    <string name="vault_locked_body">Authenticate with your biometric to view hidden photos.</string>
+    <string name="vault_unlock">Unlock</string>
+    <string name="vault_enable">Enable vault</string>
+    <string name="vault_empty">No items in your vault</string>
+
+    <!-- Settings -->
+    <string name="settings_section_privacy">Privacy</string>
+    <string name="settings_section_indexing">Indexing</string>
+    <string name="settings_section_about">About</string>
+    <string name="settings_privacy_local_only">100%% on-device</string>
+    <string name="settings_privacy_local_only_desc">No photo ever leaves your device. Network access is blocked at the manifest level.</string>
+    <string name="settings_indexing_on_charging">Only index when charging</string>
+    <string name="settings_indexing_on_charging_desc">Pause background indexing unless the device is plugged in.</string>
+    <string name="settings_indexing_on_wifi">Only index on Wi-Fi</string>
+    <string name="settings_indexing_battery_saver">Battery-saver mode</string>
+    <string name="settings_indexing_battery_saver_desc">Use smaller batches and longer waits to keep the phone cool.</string>
+    <string name="settings_indexing_force_rebuild">Rebuild search index</string>
+    <string name="settings_indexing_force_rebuild_desc">Erase all embeddings and re-process every photo from scratch.</string>
+    <string name="settings_about_version">Version</string>
+    <string name="settings_about_oss">Open-source licenses</string>
+    <string name="settings_about_oss_desc">Material 3, Compose, TFLite, Room, Coil, Hilt, WorkManager.</string>
+
+    <!-- Pro upgrade -->
+    <string name="pro_unlock_title">Unlock AuraGallery Pro</string>
+    <string name="pro_unlock_body">One-time purchase. Yours forever, on every device on this Google account.</string>
+    <string name="pro_unlock_price">$4.99</string>
+    <string name="pro_unlock_action">Unlock now</string>
+    <string name="pro_unlock_done">Pro unlocked. Thank you for supporting local-first software.</string>
+    <string name="pro_feature_vault">Biometric vault</string>
+    <string name="pro_feature_custom_tags">Custom AI tags</string>
+    <string name="pro_feature_similar">Find-similar search</string>
+    <string name="pro_feature_rebuild">Auto re-index on schedule</string>
+
+    <!-- Misc -->
+    <string name="action_cancel">Cancel</string>
+    <string name="action_done">Done</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_close">Close</string>
+    <string name="cd_back">Back</string>
+    <string name="cd_search">Search</string>
+    <string name="cd_more">More</string>
+    <string name="cd_photo">Photo</string>
+    <string name="cd_play">Play video</string>
+    <string name="error_generic">Something went wrong. Please try again.</string>
+</resources>

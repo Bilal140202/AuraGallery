@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dark-mode overrides for colors that the system theme shouldn't auto-invert. -->
+<resources>
+    <color name="ic_launcher_background">#FF0A0D11</color>
+</resources>

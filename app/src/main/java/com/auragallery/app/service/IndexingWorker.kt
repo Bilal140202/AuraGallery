@@ -50,6 +50,12 @@ class IndexingWorker @AssistedInject constructor(
     override suspend fun doWork(): Result {
         return runCatching {
             setForeground(buildForegroundInfo(processed = 0, total = 0))
+            // If the model just finished downloading, the ClipEngine may be holding
+            // stale interpreter references — invalidate the cache so the freshly
+            // downloaded files are picked up on the next encode call.
+            if (clipEngine.isModelAvailable) {
+                clipEngine.invalidateCaches()
+            }
             val status = runIndexingLoop()
             Log.i(TAG, "Indexing completed: $status")
             Result.success()

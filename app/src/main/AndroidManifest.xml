@@ -9,6 +9,16 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
 
+    <!--
+        INTERNET is used ONLY for the one-time first-run download of the CLIP TFLite
+        model files (~54 MB total) from HuggingFace. After both model files are on disk
+        in internal storage, the app never opens another socket. Photo bytes and search
+        queries are 100% on-device at all times — see ModelDownloader.kt for the
+        exact endpoints and ClipEngine.kt for how the models are consumed.
+    -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
     <!-- Foreground service: indexing foreground notification while user is browsing. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />

@@ -23,9 +23,14 @@ the conceptual foundations of [PicQuery][picquery] and the visual polish of
 - **Natural-language photo search.** Type "white cat on a sofa" — get the
   photo. The CLIP model encodes every photo and every query into a 512-dim
   vector; cosine similarity does the rest.
-- **100% on-device AI.** Both image and text encoders run via TensorFlow Lite
-  with optional GPU delegate. Zero network calls in the entire codebase
-  (verifiable in `AndroidManifest.xml` — no `INTERNET` permission).
+- **100% on-device AI after first run.** Both image and text encoders run via
+  TensorFlow Lite with optional GPU delegate. The only network call in the
+  entire app is a one-time download of the CLIP TFLite model files
+  (~54 MB total) on first launch — after that, the app is fully offline and
+  photo bytes never leave the device.
+- **Auto-download on first run.** No manual model placement needed. The app
+  downloads the int8-quantised mobile CLIP model from HuggingFace on first
+  launch via WorkManager, with a visible progress bar in the gallery.
 - **Battery-aware background indexing.** WorkManager runs the encoder in
   batches of 16, persists progress to Room after every batch, and pauses
   when the device enters power-save mode.
@@ -43,8 +48,9 @@ Domain-driven monorepo, strict unidirectional data flow (UDF):
 ```
 com.auragallery.app/
 ├── ai/                  ← TensorFlow Lite + CLIP encoders + vector math
-│   ├── ClipEngine.kt
-│   ├── ClipTokenizer.kt
+│   ├── ClipEngine.kt         ← model loader (internal storage → assets → fallback)
+│   ├── ClipTokenizer.kt      ← BPE tokenizer
+│   ├── ModelDownloader.kt    ← first-run model fetch from HuggingFace
 │   └── VectorMath.kt
 ├── data/
 │   ├── local/           ← Room entities, DAOs, AuraGalleryDatabase
@@ -55,12 +61,12 @@ com.auragallery.app/
 │   ├── model/
 │   ├── repository/
 │   └── usecase/
-├── service/             ← WorkManager (IndexingWorker + Scheduler + Notifier)
+├── service/             ← WorkManager (IndexingWorker + ModelDownloadWorker + Scheduler)
 ├── di/                  ← Hilt modules
 ├── ui/
 │   ├── theme/           ← Material 3, dark-first, dynamic colour
 │   ├── navigation/      ← Single-activity NavHost
-│   ├── components/      ← Reusable Compose components
+│   ├── components/      ← Reusable Compose components (incl. PermissionGate)
 │   ├── gallery/         ← Timeline grid grouped by date
 │   ├── search/          ← Natural-language search UI
 │   ├── albums/          ← Folder-grouped grid
@@ -125,16 +131,24 @@ cd AuraGallery
 
 ### TFLite model integration
 
-Drop the two model files in `app/src/main/assets/`:
+**The models are auto-downloaded on first run.** No manual setup is needed.
+
+The app fetches the int8-quantised mobile CLIP model from HuggingFace on
+first launch via `ModelDownloadWorker`, and stores the files in internal
+storage (`context.filesDir/`). The download is ~54 MB total, with a visible
+progress bar in the gallery UI. After the download completes, the indexer
+starts automatically and the app is fully offline forever after.
+
+If you want to **pre-bundle** the models in the APK instead (for an offline
+distribution variant), drop the files in `app/src/main/assets/`:
 
 ```
 clip_image_encoder.tflite   (224×224 RGB → 512-dim Float32)
 clip_text_encoder.tflite    (77×int32 → 512-dim Float32)
 ```
 
-When these files are absent, the engine falls back to a deterministic
-hash-based pseudo-embedding so the entire pipeline stays end-to-end
-testable in CI. The fallback is clearly logged at WARN level.
+The `ClipEngine` will memory-map them directly from assets, skipping the
+network download entirely.
 
 ### Signed release
 
@@ -193,6 +207,20 @@ MIT — see [LICENSE](LICENSE).
 ## 🔒 Privacy notice
 
 AuraGallery has no servers. There is no analytics, no crash reporting, no
-telemetry. Your photos never leave your phone. You can verify this yourself
-by inspecting `AndroidManifest.xml` — the `INTERNET` permission is not
-requested, so the app is *physically incapable* of network access.
+telemetry. Your photos never leave your phone.
+
+The `INTERNET` permission **is** requested, but it is used exclusively for the
+one-time first-run download of the CLIP TFLite model files (~54 MB total)
+from `huggingface.co`. After both model files land in internal storage, the
+app never opens another socket. You can verify this by inspecting the source:
+
+- `ai/ModelDownloader.kt` — the only class that opens an HTTP connection.
+- `ai/ClipEngine.kt` — never touches the network; loads models from disk.
+- `service/ModelDownloadWorker.kt` — enqueues the one-shot download via
+  WorkManager and triggers indexing when done.
+
+Photo bytes are read via MediaStore content URIs, decoded with
+`BitmapFactory.inSampleSize` to 256×256 max, and recycled immediately after
+the encoder runs. Search queries are tokenised on-device and embedded by the
+local TFLite interpreter. At no point does any photo or query data leave the
+device.

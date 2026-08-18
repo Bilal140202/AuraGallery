@@ -43,8 +43,6 @@ class IndexingScheduler @Inject constructor(
         val wm = WorkManager.getInstance(context)
 
         // Always enqueue the periodic daily sync; replace if it already exists.
-        // Constraints are baked in synchronously — we read prefs synchronously to avoid
-        // forcing callers to be suspending.
         val periodic = PeriodicWorkRequestBuilder<IndexingWorker>(
             24, TimeUnit.HOURS,
             6, TimeUnit.HOURS
@@ -59,6 +57,9 @@ class IndexingScheduler @Inject constructor(
             ExistingPeriodicWorkPolicy.KEEP,
             periodic
         )
+
+        // Also kick off the one-time model download on first launch.
+        scheduleModelDownload()
     }
 
     /** Enqueue a one-shot immediate indexing run. Used by Settings → Rebuild index. */
@@ -72,6 +73,29 @@ class IndexingScheduler @Inject constructor(
         wm.enqueueUniqueWork(
             UNIQUE_ONESHOT,
             if (force) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
+            request
+        )
+    }
+
+    /**
+     * Enqueue the one-time CLIP model download on first launch.
+     * Idempotent: if the work already exists, KEEP is used so we don't restart the download.
+     */
+    fun scheduleModelDownload() {
+        val wm = WorkManager.getInstance(context)
+        val request = OneTimeWorkRequestBuilder<ModelDownloadWorker>()
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .setRequiresBatteryNotLow(true)
+                    .build()
+            )
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+            .addTag(TAG_MODEL_DOWNLOAD)
+            .build()
+        wm.enqueueUniqueWork(
+            ModelDownloadWorker.UNIQUE_WORK_NAME,
+            ExistingWorkPolicy.KEEP,
             request
         )
     }
@@ -103,5 +127,26 @@ class IndexingScheduler @Inject constructor(
         const val UNIQUE_ONESHOT = "auragallery.indexing.oneshot"
         const val TAG_PERIODIC = "auragallery.indexing.periodic.tag"
         const val TAG_ONESHOT = "auragallery.indexing.oneshot.tag"
+        const val TAG_MODEL_DOWNLOAD = "auragallery.model_download.tag"
+
+        /**
+         * Trigger a one-shot indexing run from any context (used by [ModelDownloadWorker]
+         * after the models finish downloading). Static so workers don't need to inject the
+         * scheduler.
+         */
+        fun triggerOneTime(context: Context) {
+            val wm = WorkManager.getInstance(context)
+            val request = OneTimeWorkRequestBuilder<IndexingWorker>()
+                .setConstraints(
+                    Constraints.Builder()
+                        .setRequiredNetworkType(NetworkType.NOT_REQUIRED)
+                        .setRequiresBatteryNotLow(true)
+                        .build()
+                )
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                .addTag(TAG_ONESHOT)
+                .build()
+            wm.enqueueUniqueWork(UNIQUE_ONESHOT, ExistingWorkPolicy.KEEP, request)
+        }
     }
 }

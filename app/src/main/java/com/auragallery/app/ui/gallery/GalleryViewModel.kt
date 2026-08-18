@@ -21,6 +21,9 @@ data class GalleryUiState(
     val groupedByDate: List<GalleryDateGroup> = emptyList(),
     val indexingStatus: IndexingStatus = IndexingStatus.Empty,
     val isRefreshing: Boolean = false,
+    val isDownloadingModel: Boolean = false,
+    val modelDownloadProgress: Float = 0f,
+    val modelReady: Boolean = false,
 )
 
 data class GalleryDateGroup(val dateLabel: String, val dateKey: String, val photos: List<Photo>)
@@ -30,6 +33,8 @@ class GalleryViewModel @Inject constructor(
     private val getGallery: GetGalleryUseCase,
     private val getIndexingStatus: GetIndexingStatusUseCase,
     private val preferencesRepository: PreferencesRepository,
+    private val modelDownloader: com.auragallery.app.ai.ModelDownloader,
+    private val clipEngine: com.auragallery.app.ai.ClipEngine,
 ) : ViewModel() {
 
     private val refreshing = MutableStateFlow(false)
@@ -40,11 +45,22 @@ class GalleryViewModel @Inject constructor(
             getIndexingStatus(),
             refreshing,
         ) { photos, status, refreshing ->
+            // Detect "downloading model" state by looking at the indexing status:
+            // when the model is being downloaded, lastError is set to the download
+            // message and processed/total represent percentage.
+            val downloading = status.isRunning &&
+                status.lastError?.startsWith("Downloading") == true
+            val modelProgress = if (downloading && status.total > 0) {
+                status.processed.toFloat() / status.total
+            } else 0f
             GalleryUiState(
                 photos = photos,
                 groupedByDate = photos.groupByDate(),
                 indexingStatus = status,
                 isRefreshing = refreshing,
+                isDownloadingModel = downloading,
+                modelDownloadProgress = modelProgress,
+                modelReady = clipEngine.isModelAvailable,
             )
         }.stateIn(
             scope = viewModelScope,

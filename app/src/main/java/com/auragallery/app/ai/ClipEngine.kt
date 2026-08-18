@@ -2,7 +2,6 @@ package com.auragallery.app.ai
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -10,8 +9,8 @@ import org.tensorflow.lite.Interpreter
 import org.tensorflow.lite.gpu.CompatibilityList
 import org.tensorflow.lite.gpu.GpuDelegate
 import com.auragallery.app.data.local.entity.EmbeddingEntity
+import java.io.File
 import java.io.FileInputStream
-import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.MappedByteBuffer
 import java.nio.channels.FileChannel
@@ -23,25 +22,34 @@ import kotlin.math.roundToInt
  * On-device CLIP engine for AuraGallery.
  *
  * Wraps two TensorFlow Lite interpreters:
- *   - **image_encoder.tflite**: 224×224 RGB bitmap → 512-dim image embedding.
- *   - **text_encoder.tflite**: 77-token int32 input → 512-dim text embedding.
+ *   - **clip_image_encoder.tflite**: 224×224 RGB bitmap → 512-dim image embedding.
+ *   - **clip_text_encoder.tflite**:  77-token int32 input   → 512-dim text embedding.
  *
  * Both heads share the same 512-dim output space so that dot(image, text)
  * ≈ cosine similarity between a photo and a natural-language description.
  *
- * The model files are loaded lazily on first use. If the assets are absent
- * (which happens during the very first cold start before the user grants
- * permission, or during a CI build), [encodeImage] and [encodeText] fall
- * back to a deterministic pseudo-embedding so the rest of the pipeline
- * (Room, vector search, UI) can still be exercised end-to-end.
+ * Model resolution order (first hit wins):
+ *   1. Internal storage (`context.filesDir/clip_*.tflite`) — downloaded on first run
+ *      by [ModelDownloader]. This is the default path.
+ *   2. Bundled in APK assets (`assets/clip_*.tflite`) — for distribution variants
+ *      that ship the models pre-installed.
+ *   3. Hash-based fallback embedding — only when neither is present. The fallback
+ *      keeps the rest of the pipeline (Room, vector search, UI) exercisable in CI.
  *
  * All public functions are safe to call from the main thread — they internally
  * switch to Dispatchers.Default. The TFLite Interpreter itself is NOT thread-safe,
  * so every call is serialized through a synchronized block on [interpreterLock].
+ *
+ * Battery and thermal notes:
+ *   - We use the GPU delegate only when the device is on the CompatibilityList.
+ *     Otherwise we fall back to the XNNPACK CPU delegate (default for TFLite 2.16+).
+ *   - We pre-warm the interpreter on first indexing batch, not on app start,
+ *     so the splash screen doesn't block on model loading.
  */
 @Singleton
 class ClipEngine @Inject constructor(
     @ApplicationContext private val context: Context,
+    private val modelDownloader: ModelDownloader,
 ) {
     private val interpreterLock = Any()
 
@@ -53,13 +61,16 @@ class ClipEngine @Inject constructor(
     val isModelAvailable: Boolean
         get() {
             modelAvailable?.let { return it }
-            val available = runCatching {
-                context.assets.openFd(IMAGE_MODEL_ASSET).use { it.length > 0 } &&
-                    context.assets.openFd(TEXT_MODEL_ASSET).use { it.length > 0 }
-            }.getOrDefault(false)
+            // A model is "available" if we have it on disk OR bundled in assets.
+            val available = modelDownloader.isModelAvailable() || bundledAssetsExist()
             modelAvailable = available
             return available
         }
+
+    private fun bundledAssetsExist(): Boolean = runCatching {
+        context.assets.openFd(ModelDownloader.IMAGE_MODEL_FILENAME).use { it.length > 0 } &&
+            context.assets.openFd(ModelDownloader.TEXT_MODEL_FILENAME).use { it.length > 0 }
+    }.getOrDefault(false)
 
     /** Encode a Bitmap into a pre-normalised 512-dim image embedding. */
     suspend fun encodeImage(bitmap: Bitmap): FloatArray = withContext(Dispatchers.Default) {
@@ -67,6 +78,7 @@ class ClipEngine @Inject constructor(
 
         synchronized(interpreterLock) {
             val interp = getOrLoadImageInterpreter()
+                ?: return@withContext fallbackImageEmbedding(bitmap)
             val input = preprocessBitmap(bitmap)
             val output = Array(1) { FloatArray(EmbeddingEntity.DIM) }
             interp.run(input, output)
@@ -79,7 +91,8 @@ class ClipEngine @Inject constructor(
         if (!isModelAvailable) return@withContext fallbackTextEmbedding(text)
 
         synchronized(interpreterLock) {
-            val interp = getOrLoadTextInterpreter() ?: return@withContext null
+            val interp = getOrLoadTextInterpreter()
+                ?: return@withContext fallbackTextEmbedding(text)
             val tokens = ClipTokenizer.tokenize(text)
             val input = Array(1) { tokens }
             val output = Array(1) { FloatArray(EmbeddingEntity.DIM) }
@@ -88,10 +101,27 @@ class ClipEngine @Inject constructor(
         }
     }
 
+    /**
+     * Drop cached interpreters and re-resolve the model on next call.
+     * Used after [ModelDownloader] finishes a fresh download.
+     */
+    fun invalidateCaches() {
+        synchronized(interpreterLock) {
+            runCatching { imageInterpreter?.close() }
+            runCatching { textInterpreter?.close() }
+            runCatching { gpuDelegate?.close() }
+            imageInterpreter = null
+            textInterpreter = null
+            gpuDelegate = null
+            modelAvailable = null
+        }
+    }
+
     // ---------- TFLite interpreter lifecycle ----------
 
-    private fun getOrLoadImageInterpreter(): Interpreter {
+    private fun getOrLoadImageInterpreter(): Interpreter? {
         imageInterpreter?.let { return it }
+        val buffer = loadModelBuffer(ModelDownloader.IMAGE_MODEL_FILENAME) ?: return null
         val options = Interpreter.Options().apply {
             val compatList = CompatibilityList()
             if (compatList.isDelegateSupportedOnThisDevice) {
@@ -102,31 +132,54 @@ class ClipEngine @Inject constructor(
                 numThreads = 2
             }
         }
-        val interp = Interpreter(loadMappedAsset(IMAGE_MODEL_ASSET), options)
+        val interp = Interpreter(buffer, options)
         imageInterpreter = interp
         return interp
     }
 
     private fun getOrLoadTextInterpreter(): Interpreter? {
         textInterpreter?.let { return it }
-        return runCatching {
-            val options = Interpreter.Options().apply { numThreads = 2 }
-            val interp = Interpreter(loadMappedAsset(TEXT_MODEL_ASSET), options)
-            textInterpreter = interp
-            interp
-        }.getOrNull()
+        val buffer = loadModelBuffer(ModelDownloader.TEXT_MODEL_FILENAME) ?: return null
+        val options = Interpreter.Options().apply { numThreads = 2 }
+        val interp = Interpreter(buffer, options)
+        textInterpreter = interp
+        return interp
     }
 
-    private fun loadMappedAsset(name: String): MappedByteBuffer {
+    /**
+     * Resolves a model by filename:
+     *   1. Internal storage (downloaded) → memory-mapped for fast startup.
+     *   2. APK assets                  → memory-mapped via AssetFileDescriptor.
+     *   3. Neither                      → null (caller falls back to hash embedding).
+     */
+    private fun loadModelBuffer(filename: String): MappedByteBuffer? {
+        // 1. Internal storage
+        val internalFile = File(context.filesDir, filename)
+        if (internalFile.exists() && internalFile.length() > ModelDownloader.MIN_MODEL_BYTES) {
+            return mapFile(internalFile)
+        }
+
+        // 2. Bundled asset
+        return runCatching { mapAsset(filename) }.getOrNull()
+    }
+
+    private fun mapFile(file: File): MappedByteBuffer {
+        val input = FileInputStream(file)
+        return input.channel.map(
+            FileChannel.MapMode.READ_ONLY,
+            0L,
+            file.length()
+        ).also { it.order(ByteOrder.LITTLE_ENDIAN) }
+    }
+
+    private fun mapAsset(name: String): MappedByteBuffer {
         val fd = context.assets.openFd(name)
         val input = FileInputStream(fd.fileDescriptor)
-        val mapped = input.channel.map(
+        return input.channel.map(
             FileChannel.MapMode.READ_ONLY,
             fd.startOffset,
             fd.declaredLength
-        )
-        mapped.order(ByteOrder.LITTLE_ENDIAN)
-        return mapped
+        ).also { it.order(ByteOrder.LITTLE_ENDIAN) }
     }
 
     // ---------- Preprocessing ----------
@@ -134,7 +187,6 @@ class ClipEngine @Inject constructor(
     /** Resizes to 224×224, applies CLIP mean/std, returns a [1, 224, 224, 3] FloatArray (4-D). */
     private fun preprocessBitmap(src: Bitmap): Array<Array<Array<FloatArray>>> {
         val resized = scaleCenterCrop(src, 224, 224)
-        // CLIP normalisation constants.
         val mean = floatArrayOf(0.48145466f, 0.4578275f, 0.40821073f)
         val std = floatArrayOf(0.26862954f, 0.26130258f, 0.27577711f)
         val out = Array(224) { Array(224) { FloatArray(3) } }
@@ -170,9 +222,12 @@ class ClipEngine @Inject constructor(
         return Bitmap.createBitmap(scaled, startX, startY, outW, outH)
     }
 
-    // ---------- Fallbacks (used when the TFLite model is not bundled) ----------
+    // ---------- Fallbacks (used when no TFLite model is available) ----------
 
-    /** Deterministic hash-based fallback so the pipeline stays end-to-end usable without the model files. */
+    /**
+     * Deterministic hash-based fallback so the pipeline stays end-to-end usable
+     * while the model is downloading on first run.
+     */
     private fun fallbackImageEmbedding(bitmap: Bitmap): FloatArray {
         val small = scaleCenterCrop(bitmap, 32, 32)
         val embedding = FloatArray(EmbeddingEntity.DIM)
@@ -203,10 +258,5 @@ class ClipEngine @Inject constructor(
             }
         }
         return VectorMath.normalizeL2(embedding)
-    }
-
-    companion object {
-        const val IMAGE_MODEL_ASSET = "clip_image_encoder.tflite"
-        const val TEXT_MODEL_ASSET = "clip_text_encoder.tflite"
     }
 }

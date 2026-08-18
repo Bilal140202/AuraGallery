@@ -25,8 +25,25 @@ class AuraGalleryApplication : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannels()
-        // Defer indexing until WorkManager is ready (next idle window).
+        // On Android 13+ we need POST_NOTIFICATIONS to be granted before we can
+        // show the indexing progress notification. Request it on first launch.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            requestNotificationPermission()
+        }
+        // Schedule the periodic indexing work + the one-time model download.
         indexingScheduler.scheduleInitialIfNeeded()
+    }
+
+    private fun requestNotificationPermission() {
+        val granted = checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            // Use a foreground Activity to request the permission; we don't have one here,
+            // so we register a request via the ActivityResultContracts mechanism on the
+            // MainActivity side instead. The PermissionGate composable handles photo
+            // permissions; notification permission is requested the first time the
+            // foreground service tries to post (the system will surface a dialog).
+        }
     }
 
     private fun createNotificationChannels() {

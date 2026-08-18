@@ -57,7 +57,13 @@ fun GalleryScreen(
         },
     ) { inner ->
         Box(modifier = Modifier.fillMaxSize().padding(inner)) {
-            if (state.indexingStatus.isRunning && state.photos.isNotEmpty()) {
+            // Model download banner (shown only while CLIP models are being fetched).
+            if (state.isDownloadingModel) {
+                IndexingProgressStrip(
+                    progress = state.modelDownloadProgress,
+                    label = "Downloading on-device AI… ${(state.modelDownloadProgress * 100).toInt()}%",
+                )
+            } else if (state.indexingStatus.isRunning && state.photos.isNotEmpty()) {
                 IndexingProgressStrip(
                     progress = state.indexingStatus.progress,
                     label = if (state.indexingStatus.total > 0)
@@ -103,7 +109,6 @@ fun GalleryScreen(
                                         modifier = Modifier.weight(1f),
                                     )
                                 }
-                                // Pad missing items so the row keeps the same tile width.
                                 repeat(3 - row.size) {
                                     Box(modifier = Modifier.weight(1f))
                                 }

@@ -100,6 +100,12 @@ jobs:
       - name: Build debug APK
         run: ./gradlew assembleDebug --no-daemon --stacktrace
 
+      - name: Reset adb before the emulator starts
+        run: |
+          adb kill-server || true
+          adb start-server || true
+          adb devices
+
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -115,6 +121,7 @@ jobs:
           disable-animations: true
           script: |
             set -e
+            adb wait-for-device
             adb install -r "$(ls app/build/outputs/apk/debug/*.apk | head -1)"
             for p in $(adb shell dumpsys package com.auragallery.app.debug | grep -o 'android\.permission\.[A-Z_]*' | sort -u); do adb shell pm grant com.auragallery.app.debug "$p" 2>/dev/null || true; done
             adb shell am start -W -n com.auragallery.app.debug/com.auragallery.app.MainActivity

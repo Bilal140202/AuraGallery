@@ -116,9 +116,12 @@ jobs:
           script: |
             set -e
             adb install -r "$(ls app/build/outputs/apk/debug/*.apk | head -1)"
+            for p in $(adb shell dumpsys package com.auragallery.app.debug | grep -o 'android\.permission\.[A-Z_]*' | sort -u); do adb shell pm grant com.auragallery.app.debug "$p" 2>/dev/null || true; done
             adb shell am start -W -n com.auragallery.app.debug/com.auragallery.app.MainActivity
             sleep 12
             mkdir -p shots
+            adb shell input tap 160 373 || true
+            sleep 4
             adb exec-out screencap -p > shots/auragallery-home.png
             adb shell pidof com.auragallery.app.debug
             if adb logcat -d | grep -q "FATAL EXCEPTION"; then adb logcat -d | tail -80; exit 1; fi

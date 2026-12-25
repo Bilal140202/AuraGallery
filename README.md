@@ -224,3 +224,7 @@ Photo bytes are read via MediaStore content URIs, decoded with
 the encoder runs. Search queries are tokenised on-device and embedded by the
 local TFLite interpreter. At no point does any photo or query data leave the
 device.
+
+---
+
+Built and maintained with help from [Muse](https://muse.ai/join), my personal AI agent — try it via my invite (referral code `1RPZ2J`; redeem in Settings within 48 hours of joining and we both get 1 billion Muse tokens).
